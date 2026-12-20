@@ -30,14 +30,22 @@ pub struct Line {
 }
 
 impl Line {
-    pub fn parse_line(line_number: usize, line: &str) -> Result<Option<Self>, String> {
+    pub fn parse_line(line_number: usize, line: &str) -> Result<Self, String> {
         if line.trim().starts_with('.') {
             //comment
-            return Ok(None);
+            return Ok(Self {
+                line_number,
+                label: None,
+                data: LineType::Empty,
+            });
         }
         let mut parts = line.split_whitespace().collect::<Vec<_>>();
         if parts.is_empty() {
-            return Ok(None);
+            return Ok(Self {
+                line_number,
+                label: None,
+                data: LineType::Empty,
+            });
         }
 
         //has at least 1 char
@@ -61,20 +69,20 @@ impl Line {
         };
 
         let Some(instruction) = parts.first() else {
-            return Ok(Some(Self {
+            return Ok(Self {
                 line_number,
                 label,
                 data: LineType::Empty,
-            }));
+            });
         };
         let operand = parts.get(1);
         let directive_opt = Directive::try_parse(instruction, label, operand.copied())?;
         if let Some(directive) = directive_opt {
-            return Ok(Some(Self {
+            return Ok(Self {
                 line_number,
                 label,
                 data: LineType::Directive(directive),
-            }));
+            });
         }
 
         let is_extended = instruction.starts_with('+');
@@ -89,26 +97,26 @@ impl Line {
         };
 
         match instr.get_format() {
-            InstrFormat::One => Ok(Some(Self {
+            InstrFormat::One => Ok(Self {
                 line_number,
                 label,
                 data: LineType::Instruction1(instr),
-            })),
+            }),
             InstrFormat::Two => {
                 let Some(operand) = operand else {
                     return Err(format!("Instruction {} requires an operand", instruction));
                 };
                 let parsed_operands = Instruction::parse_2_operand(instr, operand)?;
-                Ok(Some(Self {
+                Ok(Self {
                     line_number,
                     label,
                     data: LineType::Instruction2(instr, parsed_operands),
-                }))
+                })
             }
             InstrFormat::ThreeFour => {
                 if instr == Instruction::Rsub {
                     //special case, no operand
-                    return Ok(Some(Self {
+                    return Ok(Self {
                         line_number,
                         label,
                         data: LineType::Instruction34(
@@ -121,18 +129,18 @@ impl Line {
                                 indirect: false,
                             },
                         ),
-                    }));
+                    });
                 }
 
                 let Some(operand) = operand else {
                     return Err(format!("Instruction {} requires an operand", instruction));
                 };
                 let parsed_operands = Instruction::parse_34_operand(operand, is_extended)?;
-                Ok(Some(Self {
+                Ok(Self {
                     line_number,
                     label,
                     data: LineType::Instruction34(instr, parsed_operands),
-                }))
+                })
             }
         }
     }

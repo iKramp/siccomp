@@ -25,8 +25,7 @@ fn main() {
     let mut includes_errors = false;
     let lines = lines.map(|(index, l)| (index, Line::parse_line(index, l)));
     let lines = lines.filter_map(|(index, line)| match line {
-        Ok(Some(line)) => Some(line),
-        Ok(None) => None,
+        Ok(line) => Some(line),
         Err(err) => {
             eprintln!("Error on line line {}: {}", index + 1, err);
             includes_errors = true;
@@ -39,6 +38,11 @@ fn main() {
         includes_errors = true;
     }
 
+    let mut parsed_dbg_file = String::new();
+    for line in &lines {
+        parsed_dbg_file.push_str(&format!("{:04} | {:?}\n", line.line_number + 1, line.data));
+    }
+
     let (lines_with_addresses, (program_name, first_instruction_address), label_map, errors) =
         label::resolve_labels(lines);
     if !errors.is_empty() {
@@ -48,7 +52,8 @@ fn main() {
         includes_errors = true;
     }
 
-    let (regions, errors) = generate::generate_init_regions(&lines_with_addresses, &label_map);
+    let (regions, errors, dbg_compiled_file) =
+        generate::generate_init_regions(&lines_with_addresses, contents.lines(), &label_map);
     if !errors.is_empty() {
         for error in errors {
             eprintln!("Error: {}", error);
@@ -56,6 +61,7 @@ fn main() {
         includes_errors = true;
     }
 
+    //accumulate errors up to this point
     if includes_errors {
         exit(1);
     }
@@ -73,9 +79,23 @@ fn main() {
     );
 
     let output_filename_no_suffix = filename.trim_end_matches(".asm");
-    let output_filename = format!("{}.obj", output_filename_no_suffix);
-    std::fs::write(&output_filename, file).unwrap_or_else(|err| {
-        eprintln!("Error writing file {}: {}", output_filename, err);
+    let output_filename_object = format!("{}.obj", output_filename_no_suffix);
+    let output_filename_compiled_dbg = format!("{}_compiled.txt", output_filename_no_suffix);
+    let output_filename_parsed_dbg = format!("{}_parsed.txt", output_filename_no_suffix);
+
+    std::fs::write(&output_filename_object, file).unwrap_or_else(|err| {
+        eprintln!("Error writing file {}: {}", output_filename_object, err);
+        std::process::exit(1);
+    });
+    std::fs::write(&output_filename_compiled_dbg, dbg_compiled_file).unwrap_or_else(|err| {
+        eprintln!(
+            "Error writing file {}: {}",
+            output_filename_compiled_dbg, err
+        );
+        std::process::exit(1);
+    });
+    std::fs::write(&output_filename_parsed_dbg, parsed_dbg_file).unwrap_or_else(|err| {
+        eprintln!("Error writing file {}: {}", output_filename_parsed_dbg, err);
         std::process::exit(1);
     });
 }

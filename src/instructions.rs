@@ -394,6 +394,7 @@ impl Instruction {
         opts: &Instruction34Options,
         address: u32,
         labels: &HashMap<Label, u32>,
+        base_address: Option<u32>,
     ) -> Result<Box<[u8]>, String> {
         if opts.indirect && opts.immediate {
             return Err(format!(
@@ -410,21 +411,25 @@ impl Instruction {
 
         let absolute_result = (into_binary_absolute(opts, labels), 0);
         let pc_relative_result = (into_binary_pc_relative(opts, labels, address), 1);
+        let base_result = (into_binary_base_relative(opts, labels, base_address), 2);
         let order = if opts.immediate {
-            [absolute_result, pc_relative_result]
+            [absolute_result, pc_relative_result, base_result]
         } else {
-            [pc_relative_result, absolute_result]
+            [pc_relative_result, base_result, absolute_result]
         };
         let mut target_address = None;
-        for (res, pc_relative) in order {
+        for (res, relative) in order {
             if let Some(addr) = res {
                 target_address = Some(addr);
-                if pc_relative == 1 {
+                if relative == 1 {
                     byte2 |= 0x20;
                     if opcode & 0x3 == 0 {
                         //change from SIC to SIC/XE
                         opcode |= 0x03;
                     }
+                }
+                if relative == 2 {
+                    byte2 |= 0x40;
                 }
                 break;
             }
@@ -508,4 +513,37 @@ fn into_binary_pc_relative(
         return None;
     }
     Some((offset - 3) as u32) //for some reason everything is offset??
+}
+
+fn into_binary_base_relative(
+    opts: &Instruction34Options,
+    labels: &HashMap<Label, u32>,
+    base_address: Option<u32>,
+) -> Option<u32> {
+    let base_address = base_address?;
+    let operand = opts.target.as_str();
+    let target_address = if let Ok(label) = Label::from_str(operand)
+        && labels.contains_key(&label)
+    {
+        labels[&label]
+    } else {
+        let (val, chars_taken) = parse_int(operand);
+        if chars_taken != operand.len() {
+            return None;
+        }
+        val
+    };
+
+    //bit cast to i32
+    let signed_target = target_address as i32;
+    let signed_base = base_address as i32;
+    let offset = signed_target - signed_base;
+
+    let short_illegal = !opts.extended && !(-0x800..=0x7FF).contains(&offset);
+    let long_illegal = opts.extended && !(-0x80000..=0x7FFFF).contains(&offset);
+    if short_illegal || long_illegal {
+        //invalid number
+        return None;
+    }
+    Some((offset) as u32)
 }

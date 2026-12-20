@@ -18,6 +18,8 @@ pub enum Directive {
     WordLabel(Label), //handled
     Float(f64),       //handled
     Res(u32),
+    Base(String),
+    NoBase,
     Equ(Label, u32),
     Org(u32),
     LtOrg,
@@ -209,6 +211,11 @@ impl Directive {
                 let value = parse_int(operand).0;
                 Ok(Some(Self::Res(value * 6)))
             }
+            "base" => {
+                let operand = operand.ok_or("Missing an operand")?;
+                Ok(Some(Self::Base(operand.to_string())))
+            }
+            "nobase" => Ok(Some(Self::NoBase)),
             "equ" => {
                 //decimal or hexadecimal, same as WORD. Label must be present.
                 let label = label.ok_or("Missing label")?;

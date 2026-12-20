@@ -1,23 +1,49 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, str::Lines};
 
 use crate::{
-    directives::Directive,
+    directives::{Directive, parse_int},
     instructions::Instruction,
     label::Label,
     lines::{Line, LineType},
 };
 
+//(init regions, errors, dbg_file)
 pub fn generate_init_regions(
     lines: &[(u32, Line)],
+    source_lines: Lines<'_>,
     label_map: &HashMap<Label, u32>,
-) -> (Vec<(u32, Vec<u8>)>, Vec<String>) {
+) -> (Vec<(u32, Vec<u8>)>, Vec<String>, String) {
     let mut errors = Vec::new();
     let mut regions = Vec::new();
     let mut curr_region: Option<(u32, Vec<u8>)> = None;
+    let mut curr_base = None;
+    let mut dbg_file = String::new();
 
-    for (address, line) in lines {
+    for ((address, line), source_line) in lines.iter().zip(source_lines) {
         let mut line = line.clone();
         if let LineType::Directive(dir) = &line.data {
+            if let Directive::Base(label) = dir {
+                if let Ok(label) = Label::from_str(label)
+                    && let Some(base_address) = label_map.get(&label)
+                {
+                    curr_base = Some(*base_address);
+                } else {
+                    //try as raw value
+                    let (base_address, num_chars) = parse_int(label);
+                    if num_chars != label.len() {
+                        errors.push(format!(
+                            "Error processing BASE directive on line {}: Invalid label or value",
+                            line.line_number + 1
+                        ));
+                        continue;
+                    }
+                    curr_base = Some(base_address);
+                }
+            }
+            if let Directive::NoBase = dir {
+                curr_base = None;
+            }
+
             let res = Directive::into_line(dir.clone(), label_map);
             match res {
                 Ok(new_line) => line.data = new_line,
@@ -55,6 +81,7 @@ pub fn generate_init_regions(
                     &instruction34_options,
                     *address,
                     label_map,
+                    curr_base,
                 );
                 match res {
                     Ok(bytes) => bytes,
@@ -69,9 +96,31 @@ pub fn generate_init_regions(
                 }
             }
             LineType::InitBytes(items) => items,
-            LineType::ResBytes(_) => continue,
-            LineType::Empty => continue,
+            LineType::ResBytes(_) => {
+                dbg_file.push_str(&format!("                | {}\n", source_line));
+                continue;
+            }
+            LineType::Empty => {
+                dbg_file.push_str(&format!("                | {}\n", source_line));
+                continue;
+            }
         };
+
+        let instr_bytes = bytes.len();
+        let extra_padding = 8 - (instr_bytes * 2);
+        let bytes_string = bytes
+            .iter()
+            .map(|b| format!("{:02X}", b))
+            .collect::<String>();
+        //format: Address 6, padding 1, instr bytes 6 (padding if needed), padding 1, source line
+        dbg_file.push_str(&format!(
+            "{:06X} {:0width$}{} | {}\n",
+            address,
+            bytes_string,
+            " ".repeat(extra_padding),
+            source_line,
+            width = instr_bytes * 2
+        ));
 
         if let Some((region_start, region_bytes)) = &mut curr_region {
             if *region_start + region_bytes.len() as u32 == *address {
@@ -89,9 +138,10 @@ pub fn generate_init_regions(
         regions.push((region_start, region_bytes));
     }
 
-    (regions, errors)
+    (regions, errors, dbg_file)
 }
 
+#[allow(clippy::needless_late_init)]
 pub fn generate_file(
     regions: Vec<(u32, Vec<u8>)>,
     program_name: Label,
