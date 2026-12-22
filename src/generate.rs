@@ -18,8 +18,10 @@ pub fn generate_init_regions(
     let mut curr_region: Option<(u32, Vec<u8>)> = None;
     let mut curr_base = None;
     let mut dbg_file = String::new();
+    let source_lines = source_lines.collect::<Vec<_>>();
 
-    for ((address, line), source_line) in lines.iter().zip(source_lines) {
+    for (address, line) in lines.iter() {
+        let source_line = source_lines[line.line_number];
         let mut line = line.clone();
         if let LineType::Directive(dir) = &line.data {
             if let Directive::Base(label) = dir {
